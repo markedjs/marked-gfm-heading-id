@@ -53,7 +53,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@babel/core": "^8.1.5",
-    "@babel/preset-env": "^8.0.7",
+    "@babel/preset-env": "^8.1.5",
     "@markedjs/eslint-config": "^1.0.14",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@semantic-release/changelog": "^7.0.0",
