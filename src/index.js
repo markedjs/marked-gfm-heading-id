@@ -20,6 +20,41 @@ export function unescape(html) {
   });
 }
 
+// KaTeX and MathML output holds a formula more than once or without its operators
+const formulaTest = /<math[\s>]|class="katex/i;
+
+// render a heading and also return it with the source of formulas from extensions, GitHub uses the source for the id
+function renderHeading(tokens, parser) {
+  const { options } = parser;
+  const renderers = { ...options.extensions?.renderers };
+  const formulas = [];
+  for (const [name, renderer] of Object.entries(renderers)) {
+    renderers[name] = function(token) {
+      const html = renderer.call(this, token);
+      // a container or typed HTML is not a formula, even with <math> inside
+      if (token.raw && !token.tokens && token.type !== 'html' && formulaTest.test(html)) {
+        formulas.push([html, token.raw]);
+      }
+      return html;
+    };
+  }
+
+  parser.options = { ...options, extensions: { ...options.extensions, renderers } };
+  let text;
+  try {
+    text = parser.parseInline(tokens);
+  } finally {
+    parser.options = options;
+  }
+
+  let source = text;
+  for (const [html, raw] of formulas) {
+    // unescape() drops these characters from normal text too
+    source = source.replace(html, () => raw.replace(/[&<>"]/g, ''));
+  }
+  return { text, source };
+}
+
 export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {
   return {
     headerIds: false, // prevent deprecation warning; remove this once headerIds option is removed
@@ -34,8 +69,8 @@ export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {
     useNewRenderer: true,
     renderer: {
       heading({ tokens, depth }) {
-        const text = this.parser.parseInline(tokens);
-        const raw = unescape(text)
+        const { text, source } = renderHeading(tokens, this.parser);
+        const raw = unescape(source)
           .trim()
           .replace(/<[!\/a-z].*?>/gi, '');
         const level = depth;

@@ -1,5 +1,66 @@
-import { marked } from 'marked';
+import { marked, Marked } from 'marked';
 import { getHeadingList, gfmHeadingId, resetHeadings } from '../src/index.js';
+
+const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// $...$ rendered in the shape of KaTeX output
+function math({ mathml = true, katex = true } = {}) {
+  return {
+    name: 'math',
+    level: 'inline',
+    start: (src) => src.indexOf('$'),
+    tokenizer(src) {
+      const match = /^\$([^$]+)\$/.exec(src);
+      if (match) {
+        return { type: 'math', raw: match[0], tex: match[1] };
+      }
+    },
+    renderer({ tex }) {
+      const source = escape(tex);
+      const annotation = `<annotation encoding="application/x-tex">${source}</annotation>`;
+      const element = `<math><semantics><mrow><mi>${source}</mi></mrow>${annotation}</semantics></math>`;
+      if (!katex) {
+        return element;
+      }
+      const xml = mathml ? `<span class="katex-mathml">${element}</span>` : '';
+      return `<span class="katex">${xml}<span class="katex-html" aria-hidden="true">${source}</span></span>`;
+    },
+  };
+}
+
+const wikiLink = {
+  name: 'wikiLink',
+  level: 'inline',
+  start: (src) => src.indexOf('[['),
+  tokenizer(src) {
+    const match = /^\[\[([^|\]]+)\|([^\]]+)\]\]/.exec(src);
+    if (match) {
+      return { type: 'wikiLink', raw: match[0], href: match[1], label: match[2] };
+    }
+  },
+  renderer: ({ href, label }) => `<a href="${href}">${label}</a>`,
+};
+
+// {{...}} holds other inline tokens
+const box = {
+  name: 'box',
+  level: 'inline',
+  start: (src) => src.indexOf('{{'),
+  tokenizer(src) {
+    const match = /^\{\{(.+?)\}\}/.exec(src);
+    if (match) {
+      return { type: 'box', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) };
+    }
+  },
+  renderer({ tokens }) {
+    return `<span>${this.parser.parseInline(tokens)}</span>`;
+  },
+};
+
+function parseHeadings(markdown, ...extensions) {
+  new Marked(gfmHeadingId(), { extensions }).parse(markdown);
+  return getHeadingList();
+}
 
 describe('marked-gfm-heading-id', () => {
   beforeEach(() => {
@@ -261,5 +322,107 @@ describe('marked-gfm-heading-id', () => {
 <h1 id="foo-2">foo</h1>
 "
 `);
+  });
+
+  test('formulas from extensions use their source', () => {
+    const [energy] = parseHeadings('# Energy $E=mc^2$', math());
+    expect(energy.id).toBe('energy-emc2');
+    expect(energy.raw).toBe('Energy $E=mc^2$');
+    expect(energy.text).toBe(`Energy ${math().renderer({ tex: 'E=mc^2' })}`);
+
+    const [nested] = parseHeadings('# **bold $x$** [link $x$](u) $x$', math());
+    expect(nested.id).toBe('bold-x-link-x-x');
+    expect(nested.raw).toBe('bold $x$ link $x$ $x$');
+
+    const [sum] = parseHeadings('# Sum $a < b$ & $c&d$', math());
+    expect(sum.id).toBe('sum-a--b--cd');
+    expect(sum.raw).toBe('Sum $a  b$  $cd$');
+
+    const [htmlOnly] = parseHeadings('# Energy $E=mc^2$', math({ mathml: false }));
+    expect(htmlOnly.id).toBe('energy-emc2');
+    expect(htmlOnly.raw).toBe('Energy $E=mc^2$');
+
+    const [mathmlOnly] = parseHeadings('# Energy $E=mc^2$', math({ katex: false }));
+    expect(mathmlOnly.id).toBe('energy-emc2');
+  });
+
+  test('other extensions and typed math keep their ids', () => {
+    const [link, mixed] = parseHeadings('# See [[page|label]]\n\n# [[page|label]] $x$', math(), wikiLink);
+    expect(link.id).toBe('see-label');
+    expect(mixed.id).toBe('label-x');
+    expect(mixed.raw).toBe('label $x$');
+
+    const typed = '# <math><mi>x</mi></math> y';
+    expect(parseHeadings(typed)[0].id).toBe('x-y');
+    expect(parseHeadings(typed, math())[0].id).toBe('x-y');
+
+    new Marked(gfmHeadingId()).parse(typed);
+    expect(getHeadingList()[0].id).toBe('x-y');
+  });
+
+  test('extension renderers run once per token', () => {
+    const calls = [];
+    const counted = (extension) => ({
+      ...extension,
+      renderer(token) {
+        calls.push(token.raw);
+        return extension.renderer.call(this, token);
+      },
+    });
+    parseHeadings('# [[page|label]] $x$ $x$', counted(math()), counted(wikiLink));
+    expect(calls).toEqual(['[[page|label]]', '$x$', '$x$']);
+  });
+
+  test('typed math in a container is not a formula', () => {
+    expect(parseHeadings('# {{<math><mi>x</mi></math> y}}', box)[0].id).toBe('x-y');
+
+    const [heading] = parseHeadings('# {{<math><mi>x</mi></math> $y$}}', math(), box);
+    expect(heading.id).toBe('x-y');
+    expect(heading.raw).toBe('x $y$');
+  });
+
+  test('typed math from an overridden html renderer is not a formula', () => {
+    const html = { name: 'html', renderer: ({ text }) => text };
+    expect(parseHeadings('# <math><mi>x</mi></math> y', html)[0].id).toBe('x-y');
+  });
+
+  test('parser options are restored when a renderer throws', () => {
+    let before, functions, after;
+    const wrap = {
+      name: 'wrap',
+      level: 'block',
+      start: (src) => src.indexOf(':::'),
+      tokenizer(src) {
+        const match = /^:::\n([\s\S]*?)\n:::/.exec(src);
+        if (match) {
+          return { type: 'wrap', raw: match[0], tokens: this.lexer.blockTokens(match[1]) };
+        }
+      },
+      renderer({ tokens }) {
+        before = this.parser.options;
+        functions = { ...before.extensions.renderers };
+        try {
+          return this.parser.parse(tokens);
+        } catch {
+          after = this.parser.options;
+          return '';
+        }
+      },
+    };
+    const broken = {
+      ...math(),
+      renderer() {
+        throw new Error('broken formula');
+      },
+    };
+    parseHeadings(':::\n# A $x$\n:::', broken, wrap);
+    expect(after).toBe(before);
+    expect(after.extensions.renderers).toEqual(functions);
+  });
+
+  test('formula source is inserted literally and without quotes', () => {
+    const [pattern, quoted] = parseHeadings('# A $\'x$ b\n\n# Say $"a"$', math());
+    expect(pattern.raw).toBe('A $\'x$ b');
+    expect(quoted.raw).toBe('Say $a$');
   });
 });
