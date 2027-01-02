@@ -262,4 +262,56 @@ describe('marked-gfm-heading-id', () => {
 "
 `);
   });
+
+  test('HTML tags with >, newlines, quotes, entities, and inline HTML constructs', () => {
+    marked.use(gfmHeadingId());
+    const cases = [
+      // Issue #976 reproductions
+      ['## <span title="Node 22">Engines</span>', 'Engines', 'engines'],
+      ['## <span title="Node > 22">Engines</span>', 'Engines', 'engines'],
+      ['<a title="a b">Guide</a>\n---', 'Guide', 'guide'],
+      ['<a title="a\nb">Guide</a>\n---', 'Guide', 'guide'],
+
+      // Single-quoted attributes, mixed quotes, angle brackets, self-closing tags, tag-level newlines
+      ["## <span title='Node > 22'>Engines</span>", 'Engines', 'engines'],
+      ['## <span title="it\'s > 22">Engines</span>', 'Engines', 'engines'],
+      ['## <span title=\'say "hi" > bye\'>Engines</span>', 'Engines', 'engines'],
+      ['## <span title="a < b > c">Engines</span>', 'Engines', 'engines'],
+      ['<span\ntitle="a">Guide</span>\n---', 'Guide', 'guide'],
+      ['<span>Guide</span\n    >\n---', 'Guide', 'guide'],
+      ['## <br/>Guide', 'Guide', 'guide'],
+
+      // Pure Markdown setext headings with multiline link title and image alt
+      ['[Guide](https://example.com "a\nb")\n---', 'Guide', 'guide'],
+      ['![a\nb](img.png)Guide\n---', 'Guide', 'guide'],
+
+      // Numeric character references inside HTML attributes and raw blocks
+      ['## <span title="a&#34;b > c">Engines</span>', 'Engines', 'engines'],
+      ["## <span title='a&#39;b > c'>Engines</span>", 'Engines', 'engines'],
+      ['## <span title=a&#62;b>Engines</span>', 'Engines', 'engines'],
+      ['## <pre>&#60;b&#62;Engines</pre>', '<b>Engines', 'bengines'],
+
+      // Other CommonMark inline HTML constructs
+      ['## Guide <!-- a > b -->', 'Guide ', 'guide-'],
+      ['Guide <!-- a\nb -->\n---', 'Guide ', 'guide-'],
+      ["## Guide <!-- don't --> and <!-- it's -->", 'Guide  and ', 'guide--and-'],
+      ['## <!-->Guide', 'Guide', 'guide'],
+      ['## <!--->Guide', 'Guide', 'guide'],
+      ['## <![CDATA[a > b]]>Guide', 'Guide', 'guide'],
+      ['Guide <![CDATA[a\nb]]>\n---', 'Guide ', 'guide-'],
+      ['## <?xml a > b ?>Guide', 'Guide', 'guide'],
+      ['Guide <?xml\na?>\n---', 'Guide ', 'guide-'],
+      ['Guide <!DOCTYPE\nhtml>\n---', 'Guide ', 'guide-'],
+    ];
+
+    for (const [markdown, expectedRaw, expectedId] of cases) {
+      marked(markdown);
+      const [{ raw, id }] = getHeadingList();
+      expect({ markdown, raw, id }).toEqual({
+        markdown,
+        raw: expectedRaw,
+        id: expectedId,
+      });
+    }
+  });
 });

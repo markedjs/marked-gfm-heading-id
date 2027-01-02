@@ -20,6 +20,8 @@ export function unescape(html) {
   });
 }
 
+const htmlTag = /<!--(?:-?>|[\s\S]*?-->)|<\/[a-z][a-z0-9-]*\s*>|<[a-z][a-z0-9-]*(?:\/|\s(?:"[^"]*"|'[^']*'|[^"'>])*)?>|<\?[\s\S]*?\?>|<![a-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>/gi;
+
 export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {
   return {
     headerIds: false, // prevent deprecation warning; remove this once headerIds option is removed
@@ -35,9 +37,7 @@ export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {
     renderer: {
       heading({ tokens, depth }) {
         const text = this.parser.parseInline(tokens);
-        const raw = unescape(text)
-          .trim()
-          .replace(/<[!\/a-z].*?>/gi, '');
+        const raw = unescape(text.trim().replace(htmlTag, ''));
         const level = depth;
         const id = `${prefix}${slugger.slug(raw.toLowerCase())}`;
         const heading = { level, text, id, raw };
