@@ -20,39 +20,62 @@ export function unescape(html) {
   });
 }
 
-// KaTeX and MathML output holds a formula more than once or without its operators
-const formulaTest = /<math[\s>]|class="katex/i;
+const builtInTypes = ['escape', 'html', 'link', 'image', 'checkbox', 'strong', 'em', 'codespan', 'br', 'del', 'text'];
+
+// KaTeX, MathJax and MathML output starts with one of these tags, other tags can be around it
+const leadingTags = /^(?:\s*<[^<>]+>)+/;
+const formulaTag = /<(?:math|mjx-container)[\s>]|\sclass=["'](?:[^"'<>]*\s)?katex[\s"']/i;
+
+function isFormula(token, html) {
+  return token.raw
+    && typeof html === 'string'
+    && !builtInTypes.includes(token.type)
+    // a container can hold typed math
+    && !Object.values(token).flat(Infinity).some((value) => value?.type)
+    && formulaTag.test(leadingTags.exec(html)?.[0]);
+}
 
 // render a heading and also return it with the source of formulas from extensions, GitHub uses the source for the id
 function renderHeading(tokens, parser) {
   const { options } = parser;
-  const renderers = { ...options.extensions?.renderers };
-  const formulas = [];
-  for (const [name, renderer] of Object.entries(renderers)) {
+  const { extensions } = options;
+  const entries = Object.entries(extensions?.renderers ?? {})
+    .filter(([, renderer]) => typeof renderer === 'function');
+  if (!entries.length) {
+    const text = parser.parseInline(tokens);
+    return { text, source: text };
+  }
+
+  const outputs = new Map();
+  let replay = false;
+  const renderers = Object.create(null);
+  for (const [name, renderer] of entries) {
     renderers[name] = function(token) {
-      const html = renderer.call(this, token);
-      // a container or typed HTML is not a formula, even with <math> inside
-      if (token.raw && !token.tokens && token.type !== 'html' && formulaTest.test(html)) {
-        formulas.push([html, token.raw]);
+      if (!replay || !outputs.has(token)) {
+        outputs.set(token, renderer.call(this, token));
       }
-      return html;
+      return outputs.get(token);
     };
   }
 
-  parser.options = { ...options, extensions: { ...options.extensions, renderers } };
-  let text;
+  options.extensions = { ...extensions, renderers };
   try {
-    text = parser.parseInline(tokens);
-  } finally {
-    parser.options = options;
-  }
+    const text = parser.parseInline(tokens);
+    const formulas = [...outputs].filter(([token, html]) => isFormula(token, html));
+    if (!formulas.length) {
+      return { text, source: text };
+    }
 
-  let source = text;
-  for (const [html, raw] of formulas) {
-    // unescape() drops these characters from normal text too
-    source = source.replace(html, () => raw.replace(/[&<>"]/g, ''));
+    // render again for the id, extensions are not called a second time
+    replay = true;
+    for (const [token] of formulas) {
+      // unescape() drops these characters from normal text too
+      outputs.set(token, token.raw.replace(/[&<>"]/g, ''));
+    }
+    return { text, source: parser.parseInline(tokens) };
+  } finally {
+    options.extensions = extensions;
   }
-  return { text, source };
 }
 
 export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {

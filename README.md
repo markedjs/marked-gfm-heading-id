@@ -29,7 +29,7 @@ marked("# heading");
 The headings will each be an object with the following properties:
  - `text`: The rendered HTML for the heading
  - `level`: The heading level (1-7)
- - `raw`: The raw text (stripped of HTML rendering if any; this is usefull for situation like `marked("# [heading](./link)");`). Formulas rendered by an extension like `marked-katex-extension` are kept as their Markdown source without `&`, `<`, `>` and `"`.
+ - `raw`: The raw text (stripped of HTML rendering if any; this is usefull for situation like `marked("# [heading](./link)");`). Formulas rendered by an extension like `marked-katex-extension` usually appear as Markdown, like `$E=mc^2$`.
  - `id`: The id given to the heading including any prefix
 
 ```js
