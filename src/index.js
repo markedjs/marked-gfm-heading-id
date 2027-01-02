@@ -21,7 +21,7 @@ export function unescape(html) {
 }
 
 const closeTag = /<\/[a-z][a-z0-9-]*\s*>/iy;
-const openTag = /<[a-z][a-z0-9-]*(?:\/|\s(?:"[^"]*"|'[^']*'|[^"'<>])*)?>/iy;
+const openTag = /<[a-z][a-z0-9-]*(?:\s+[a-z:_][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/iy;
 const declStart = /<![a-z]/iy;
 
 function findCloser(text, key, delim, from, noCloser) {

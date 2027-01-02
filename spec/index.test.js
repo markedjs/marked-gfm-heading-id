@@ -280,6 +280,7 @@ describe('marked-gfm-heading-id', () => {
       ['<span\ntitle="a">Guide</span>\n---', 'Guide', 'guide'],
       ['<span>Guide</span\n    >\n---', 'Guide', 'guide'],
       ['## <br/>Guide', 'Guide', 'guide'],
+      ['## <span title="a" />Guide', 'Guide', 'guide'],
 
       // Pure Markdown setext headings with multiline link title and image alt
       ['[Guide](https://example.com "a\nb")\n---', 'Guide', 'guide'],
@@ -303,8 +304,12 @@ describe('marked-gfm-heading-id', () => {
       ['Guide <?xml\na?>\n---', 'Guide ', 'guide-'],
       ['Guide <!DOCTYPE\nhtml>\n---', 'Guide ', 'guide-'],
 
-      // Unclosed < before a real tag in raw blocks
+      // Unclosed < before a real tag, comparisons, and stray quotes in raw blocks
       ['## <code>if (x<y && z) <b>ok</b></code>', 'if (x<y && z) ok', 'if-xy--z-ok'],
+      ['## <code>if (x<y && z>0)</code>', 'if (x<y && z>0)', 'if-xy--z0'],
+      ["## <code>x<y // don't</code> Heading <!-- can't -->", "x<y // don't Heading ", 'xy--dont-heading-'],
+      ["## <code>x<y // don't</code> vs <code>it's > 0</code>", "x<y // don't vs it's > 0", 'xy--dont-vs-its--0'],
+      ['## <code>x<y // "</code> Heading <!-- " -->', 'x<y // " Heading ', 'xy---heading-'],
 
       // Leading/trailing escaped punctuation and HTML entities
       ['## > 10ms', '10ms', '10ms'],
@@ -324,6 +329,7 @@ describe('marked-gfm-heading-id', () => {
       ['## <pre></1> </ > ok</pre>', '</1> </ > ok', '1---ok'],
       ['## <pre><![cdata[keep]]></pre>', '<![cdata[keep]]>', 'cdatakeep'],
       ['## <pre><?>keep</pre>', '<?>keep', 'keep'],
+      ['## <pre><span title="a"/ >keep</pre>', '<span title="a"/ >keep', 'span-titlea-keep'],
     ];
 
     for (const [markdown, expectedRaw, expectedId] of cases) {
@@ -344,6 +350,8 @@ describe('marked-gfm-heading-id', () => {
     const n = 10000;
     const openTagPayload = '<a '.repeat(n) + "'";
     const multilineOpenTagPayload = '<a \n'.repeat(n);
+    const attrQuotePayload = '<a a="'.repeat(n);
+    const manyAttrsPayload = '<a' + ' a="1"'.repeat(n) + ' b="';
     const commentPayload = '<!--'.repeat(n);
     const piPayload = '<?'.repeat(n);
     const cdataPayload = '<![CDATA['.repeat(n);
@@ -352,6 +360,8 @@ describe('marked-gfm-heading-id', () => {
     const cases = [
       [`## <code>${openTagPayload}</code>`, openTagPayload],
       [`<code>${multilineOpenTagPayload}</code>\n---`, multilineOpenTagPayload],
+      [`## <code>${attrQuotePayload}</code>`, attrQuotePayload],
+      [`## <code>${manyAttrsPayload}</code>`, manyAttrsPayload],
       [`## <pre>${commentPayload}</pre>`, commentPayload],
       [`## <pre>${piPayload}</pre>`, piPayload],
       [`## <pre>${cdataPayload}</pre>`, cdataPayload],
@@ -365,6 +375,6 @@ describe('marked-gfm-heading-id', () => {
       expect(list).toHaveLength(1);
       expect(list[0].raw).toBe(expectedRaw);
     }
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });
