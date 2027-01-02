@@ -20,7 +20,76 @@ export function unescape(html) {
   });
 }
 
-const htmlTag = /<!--(?:-?>|[\s\S]*?-->)|<\/[a-z][a-z0-9-]*\s*>|<[a-z][a-z0-9-]*(?:\/|\s(?:"[^"]*"|'[^']*'|[^"'>])*)?>|<\?[\s\S]*?\?>|<![a-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>/gi;
+const closeTag = /<\/[a-z][a-z0-9-]*\s*>/iy;
+const openTag = /<[a-z][a-z0-9-]*(?:\/|\s(?:"[^"]*"|'[^']*'|[^"'<>])*)?>/iy;
+const declStart = /<![a-z]/iy;
+
+function findCloser(text, key, delim, from, noCloser) {
+  if (noCloser[key]) {
+    return -1;
+  }
+  const idx = text.indexOf(delim, from);
+  if (idx === -1) {
+    noCloser[key] = true;
+    return -1;
+  }
+  return idx + delim.length;
+}
+
+function matchHtmlTagEnd(text, start, noCloser) {
+  const next = text[start + 1];
+  if (next === '!') {
+    if (text.startsWith('<!--', start)) {
+      if (text[start + 4] === '>') {
+        return start + 5;
+      }
+      if (text.startsWith('->', start + 4)) {
+        return start + 6;
+      }
+      return findCloser(text, 'comment', '-->', start + 4, noCloser);
+    }
+    if (text.startsWith('<![CDATA[', start)) {
+      return findCloser(text, 'cdata', ']]>', start + 9, noCloser);
+    }
+    declStart.lastIndex = start;
+    if (declStart.test(text)) {
+      return findCloser(text, 'decl', '>', start + 3, noCloser);
+    }
+    return -1;
+  }
+  if (next === '?') {
+    return findCloser(text, 'pi', '?>', start + 2, noCloser);
+  }
+  if (next === '/') {
+    closeTag.lastIndex = start;
+    return closeTag.test(text) ? closeTag.lastIndex : -1;
+  }
+  openTag.lastIndex = start;
+  return openTag.test(text) ? openTag.lastIndex : -1;
+}
+
+function extractRawText(text) {
+  const noCloser = {};
+  let out = '';
+  let lastEnd = 0;
+  let hasTag = false;
+
+  for (let pos = text.indexOf('<'); pos !== -1;) {
+    const end = matchHtmlTagEnd(text, pos, noCloser);
+    if (end !== -1) {
+      const segment = unescape(text.slice(lastEnd, pos));
+      out += hasTag ? segment : segment.trimStart();
+      hasTag = true;
+      lastEnd = end;
+      pos = text.indexOf('<', end);
+    } else {
+      pos = text.indexOf('<', pos + 1);
+    }
+  }
+
+  const tail = unescape(text.slice(lastEnd));
+  return hasTag ? out + tail.trimEnd() : tail.trim();
+}
 
 export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {
   return {
@@ -37,7 +106,7 @@ export function gfmHeadingId({ prefix = '', globalSlugs = false } = {}) {
     renderer: {
       heading({ tokens, depth }) {
         const text = this.parser.parseInline(tokens);
-        const raw = unescape(text.trim().replace(htmlTag, ''));
+        const raw = extractRawText(text);
         const level = depth;
         const id = `${prefix}${slugger.slug(raw.toLowerCase())}`;
         const heading = { level, text, id, raw };

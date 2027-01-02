@@ -302,16 +302,69 @@ describe('marked-gfm-heading-id', () => {
       ['## <?xml a > b ?>Guide', 'Guide', 'guide'],
       ['Guide <?xml\na?>\n---', 'Guide ', 'guide-'],
       ['Guide <!DOCTYPE\nhtml>\n---', 'Guide ', 'guide-'],
+
+      // Unclosed < before a real tag in raw blocks
+      ['## <code>if (x<y && z) <b>ok</b></code>', 'if (x<y && z) ok', 'if-xy--z-ok'],
+
+      // Leading/trailing escaped punctuation and HTML entities
+      ['## > 10ms', '10ms', '10ms'],
+      ['## < 10ms', '10ms', '10ms'],
+      ['## & more', 'more', 'more'],
+      ['## Foo &', 'Foo', 'foo'],
+      ['## " Quoted "', 'Quoted', 'quoted'],
+      ['## &mdash; Intro', 'Intro', 'intro'],
+      ['## &amp; <em>hi</em> &amp;', 'hi', 'hi'],
+
+      // Unclosed/malformed inline HTML constructs inside raw blocks
+      ['## <pre><!-- <!--</pre>', '<!-- <!--', '-----'],
+      ['## <pre><? <?</pre>', '<? <?', '-'],
+      ['## <pre><![CDATA[ <![CDATA[</pre>', '<![CDATA[ <![CDATA[', 'cdata-cdata'],
+      ['## <pre><!a <!b', '<!a <!b', 'a-b'],
+      ['## <pre><!1> <!> ok</pre>', '<!1> <!> ok', '1--ok'],
+      ['## <pre></1> </ > ok</pre>', '</1> </ > ok', '1---ok'],
+      ['## <pre><![cdata[keep]]></pre>', '<![cdata[keep]]>', 'cdatakeep'],
+      ['## <pre><?>keep</pre>', '<?>keep', 'keep'],
     ];
 
     for (const [markdown, expectedRaw, expectedId] of cases) {
       marked(markdown);
-      const [{ raw, id }] = getHeadingList();
+      const list = getHeadingList();
+      expect(list).toHaveLength(1);
+      const [{ raw, id }] = list;
       expect({ markdown, raw, id }).toEqual({
         markdown,
         raw: expectedRaw,
         id: expectedId,
       });
     }
+  });
+
+  test('linear-time HTML tag stripping on repeated unclosed constructs', () => {
+    marked.use(gfmHeadingId());
+    const n = 10000;
+    const openTagPayload = '<a '.repeat(n) + "'";
+    const multilineOpenTagPayload = '<a \n'.repeat(n);
+    const commentPayload = '<!--'.repeat(n);
+    const piPayload = '<?'.repeat(n);
+    const cdataPayload = '<![CDATA['.repeat(n);
+    const declPayload = '<!a'.repeat(n);
+
+    const cases = [
+      [`## <code>${openTagPayload}</code>`, openTagPayload],
+      [`<code>${multilineOpenTagPayload}</code>\n---`, multilineOpenTagPayload],
+      [`## <pre>${commentPayload}</pre>`, commentPayload],
+      [`## <pre>${piPayload}</pre>`, piPayload],
+      [`## <pre>${cdataPayload}</pre>`, cdataPayload],
+      [`## <pre>${declPayload}`, declPayload],
+    ];
+
+    const start = performance.now();
+    for (const [markdown, expectedRaw] of cases) {
+      marked(markdown);
+      const list = getHeadingList();
+      expect(list).toHaveLength(1);
+      expect(list[0].raw).toBe(expectedRaw);
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
