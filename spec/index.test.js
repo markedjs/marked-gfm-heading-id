@@ -262,4 +262,119 @@ describe('marked-gfm-heading-id', () => {
 "
 `);
   });
+
+  test('HTML tags with >, newlines, quotes, entities, and inline HTML constructs', () => {
+    marked.use(gfmHeadingId());
+    const cases = [
+      // Issue #976 reproductions
+      ['## <span title="Node 22">Engines</span>', 'Engines', 'engines'],
+      ['## <span title="Node > 22">Engines</span>', 'Engines', 'engines'],
+      ['<a title="a b">Guide</a>\n---', 'Guide', 'guide'],
+      ['<a title="a\nb">Guide</a>\n---', 'Guide', 'guide'],
+
+      // Single-quoted attributes, mixed quotes, angle brackets, self-closing tags, tag-level newlines
+      ["## <span title='Node > 22'>Engines</span>", 'Engines', 'engines'],
+      ['## <span title="it\'s > 22">Engines</span>', 'Engines', 'engines'],
+      ['## <span title=\'say "hi" > bye\'>Engines</span>', 'Engines', 'engines'],
+      ['## <span title="a < b > c">Engines</span>', 'Engines', 'engines'],
+      ['<span\ntitle="a">Guide</span>\n---', 'Guide', 'guide'],
+      ['<span>Guide</span\n    >\n---', 'Guide', 'guide'],
+      ['## <br/>Guide', 'Guide', 'guide'],
+      ['## <span title="a" />Guide', 'Guide', 'guide'],
+
+      // Pure Markdown setext headings with multiline link title and image alt
+      ['[Guide](https://example.com "a\nb")\n---', 'Guide', 'guide'],
+      ['![a\nb](img.png)Guide\n---', 'Guide', 'guide'],
+
+      // Numeric character references inside HTML attributes and raw blocks
+      ['## <span title="a&#34;b > c">Engines</span>', 'Engines', 'engines'],
+      ["## <span title='a&#39;b > c'>Engines</span>", 'Engines', 'engines'],
+      ['## <span title=a&#62;b>Engines</span>', 'Engines', 'engines'],
+      ['## <pre>&#60;b&#62;Engines</pre>', '<b>Engines', 'bengines'],
+
+      // Other CommonMark inline HTML constructs
+      ['## Guide <!-- a > b -->', 'Guide ', 'guide-'],
+      ['Guide <!-- a\nb -->\n---', 'Guide ', 'guide-'],
+      ["## Guide <!-- don't --> and <!-- it's -->", 'Guide  and ', 'guide--and-'],
+      ['## <!-->Guide', 'Guide', 'guide'],
+      ['## <!--->Guide', 'Guide', 'guide'],
+      ['## <![CDATA[a > b]]>Guide', 'Guide', 'guide'],
+      ['Guide <![CDATA[a\nb]]>\n---', 'Guide ', 'guide-'],
+      ['## <?xml a > b ?>Guide', 'Guide', 'guide'],
+      ['Guide <?xml\na?>\n---', 'Guide ', 'guide-'],
+      ['Guide <!DOCTYPE\nhtml>\n---', 'Guide ', 'guide-'],
+
+      // Unclosed < before a real tag, comparisons, and stray quotes in raw blocks
+      ['## <code>if (x<y && z) <b>ok</b></code>', 'if (x<y && z) ok', 'if-xy--z-ok'],
+      ['## <code>if (x<y && z>0)</code>', 'if (x<y && z>0)', 'if-xy--z0'],
+      ["## <code>x<y // don't</code> Heading <!-- can't -->", "x<y // don't Heading ", 'xy--dont-heading-'],
+      ["## <code>x<y // don't</code> vs <code>it's > 0</code>", "x<y // don't vs it's > 0", 'xy--dont-vs-its--0'],
+      ['## <code>x<y // "</code> Heading <!-- " -->', 'x<y // " Heading ', 'xy---heading-'],
+
+      // Leading/trailing escaped punctuation and HTML entities
+      ['## > 10ms', '10ms', '10ms'],
+      ['## < 10ms', '10ms', '10ms'],
+      ['## & more', 'more', 'more'],
+      ['## Foo &', 'Foo', 'foo'],
+      ['## " Quoted "', 'Quoted', 'quoted'],
+      ['## &mdash; Intro', 'Intro', 'intro'],
+      ['## &amp; <em>hi</em> &amp;', 'hi', 'hi'],
+
+      // Unclosed/malformed inline HTML constructs inside raw blocks
+      ['## <pre><!-- <!--</pre>', '<!-- <!--', '-----'],
+      ['## <pre><? <?</pre>', '<? <?', '-'],
+      ['## <pre><![CDATA[ <![CDATA[</pre>', '<![CDATA[ <![CDATA[', 'cdata-cdata'],
+      ['## <pre><!a <!b', '<!a <!b', 'a-b'],
+      ['## <pre><!1> <!> ok</pre>', '<!1> <!> ok', '1--ok'],
+      ['## <pre></1> </ > ok</pre>', '</1> </ > ok', '1---ok'],
+      ['## <pre><![cdata[keep]]></pre>', '<![cdata[keep]]>', 'cdatakeep'],
+      ['## <pre><?>keep</pre>', '<?>keep', 'keep'],
+      ['## <pre><span title="a"/ >keep</pre>', '<span title="a"/ >keep', 'span-titlea-keep'],
+    ];
+
+    for (const [markdown, expectedRaw, expectedId] of cases) {
+      marked(markdown);
+      const list = getHeadingList();
+      expect(list).toHaveLength(1);
+      const [{ raw, id }] = list;
+      expect({ markdown, raw, id }).toEqual({
+        markdown,
+        raw: expectedRaw,
+        id: expectedId,
+      });
+    }
+  });
+
+  test('linear-time HTML tag stripping on repeated unclosed constructs', () => {
+    marked.use(gfmHeadingId());
+    const n = 10000;
+    const openTagPayload = '<a '.repeat(n) + "'";
+    const multilineOpenTagPayload = '<a \n'.repeat(n);
+    const attrQuotePayload = '<a a="'.repeat(n);
+    const manyAttrsPayload = '<a' + ' a="1"'.repeat(n) + ' b="';
+    const commentPayload = '<!--'.repeat(n);
+    const piPayload = '<?'.repeat(n);
+    const cdataPayload = '<![CDATA['.repeat(n);
+    const declPayload = '<!a'.repeat(n);
+
+    const cases = [
+      [`## <code>${openTagPayload}</code>`, openTagPayload],
+      [`<code>${multilineOpenTagPayload}</code>\n---`, multilineOpenTagPayload],
+      [`## <code>${attrQuotePayload}</code>`, attrQuotePayload],
+      [`## <code>${manyAttrsPayload}</code>`, manyAttrsPayload],
+      [`## <pre>${commentPayload}</pre>`, commentPayload],
+      [`## <pre>${piPayload}</pre>`, piPayload],
+      [`## <pre>${cdataPayload}</pre>`, cdataPayload],
+      [`## <pre>${declPayload}`, declPayload],
+    ];
+
+    const start = performance.now();
+    for (const [markdown, expectedRaw] of cases) {
+      marked(markdown);
+      const list = getHeadingList();
+      expect(list).toHaveLength(1);
+      expect(list[0].raw).toBe(expectedRaw);
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
 });
